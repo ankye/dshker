@@ -51,7 +51,7 @@ move.
 - Two environment facts were needed to package on this machine: GitHub
   downloads for electron-builder require the local v2rayN mixed port
   (`HTTPS_PROXY=http://127.0.0.1:10808`), and TMP/TEMP must be redirected
-  away from `C:\Windows\TEMP`, whose ACL breaks NSIS `!include` resolution
+  away from `%SystemRoot%\TEMP`, whose ACL breaks NSIS `!include` resolution
   (the same root cause as the spill-store EPERM scan warning in
   `dsh-web.log`).
 - Installing over the running 0.1.97 app requires quitting DSHKer Launcher
