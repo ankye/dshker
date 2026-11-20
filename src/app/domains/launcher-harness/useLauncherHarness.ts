@@ -43,9 +43,9 @@ const consoleFeed = harnessConsole
 const loading = ref(false)
 const error = ref<string>()
 const activeOperation = ref<LauncherHarnessOperation>()
-/** Wall clock and feed position of the running operation, for step progress. */
+/** Wall clock and last console sequence before the running operation. */
 let operationStartedAtMs = 0
-let operationStartIndex = 0
+let operationStartSequence = 0
 let silentRefreshInFlight = false
 let consoleSubscribed = false
 
@@ -58,7 +58,7 @@ let consoleSubscribed = false
 const operationProgress = computed<LauncherOperationProgress | undefined>(() => {
   const operation = activeOperation.value
   if (operation === undefined || operationStartedAtMs === 0) return undefined
-  const entries = consoleFeed.value.slice(operationStartIndex)
+  const entries = consoleFeed.value.filter((entry) => entry.seq > operationStartSequence)
   return computeOperationStepProgress(operation, entries, operationStartedAtMs, Date.now())
 })
 
@@ -210,7 +210,7 @@ async function stop(): Promise<void> {
   await applyOperation('stop', () => window.dshLauncher!.launcherHarness.stop())
 }
 
-/** Fetches remote refs without changing the active checkout. */
+/** Lists the branches advertised by origin. */
 async function refreshVersions(): Promise<void> {
   if (!window.dshLauncher || loading.value) return
   await applyOperation('refresh', () => window.dshLauncher!.launcherHarness.refreshVersions())
@@ -228,7 +228,7 @@ async function switchVersion(request: SwitchLauncherHarnessVersionRequest): Prom
   await applyOperation('switch', () => window.dshLauncher!.launcherHarness.switchVersion(request))
 }
 
-/** Switches to an already fetched origin branch selected from the current list. */
+/** Switches to the selected origin branch, fetching its tip if needed. */
 async function switchBranch(request: SwitchLauncherHarnessBranchRequest): Promise<boolean> {
   if (!window.dshLauncher || !canChangeVersion.value) return false
   return applyOperation('switch', () => window.dshLauncher!.launcherHarness.switchBranch(request))
@@ -301,7 +301,9 @@ export interface LauncherOperationProgress {
 
 /** A completed step's console record; the format is owned by the main process. */
 const COMPLETED_STEP_PATTERN = /finished in \d+s\./u
-/** Both commit and branch selection use the six in-place switch steps. */
+/** Matches the optional branch-fetch step emitted by the main process. */
+const BRANCH_FETCH_STEP_PREFIX = 'Fetching DSH branch '
+/** The six in-place steps run after any required fetch. */
 const SWITCH_CHECKOUT_STEP_COUNT = 6
 
 /**
@@ -319,12 +321,16 @@ export function computeOperationStepProgress(
 ): LauncherOperationProgress | undefined {
   if (operation !== 'switch' && operation !== 'update' && operation !== 'refresh') return undefined
   let completedSteps = 0
+  let includesFetch = operation === 'update'
   for (const entry of entries) {
     if (entry.stream !== 'launcher') continue
+    if (operation === 'switch' && entry.text.startsWith(BRANCH_FETCH_STEP_PREFIX)) {
+      includesFetch = true
+    }
     if (COMPLETED_STEP_PATTERN.test(entry.text)) completedSteps += 1
   }
   const totalSteps =
-    operation === 'refresh' ? 1 : SWITCH_CHECKOUT_STEP_COUNT + (operation === 'update' ? 1 : 0)
+    operation === 'refresh' ? 1 : SWITCH_CHECKOUT_STEP_COUNT + (includesFetch ? 1 : 0)
   return {
     stepPosition: Math.min(completedSteps + 1, totalSteps),
     totalSteps,
@@ -341,7 +347,7 @@ async function applyOperation(
   loading.value = true
   activeOperation.value = operation
   operationStartedAtMs = Date.now()
-  operationStartIndex = consoleFeed.value.length
+  operationStartSequence = consoleFeed.value.at(-1)?.seq ?? 0
   try {
     const result = await ipcOperation()
     if (!result.ok) {

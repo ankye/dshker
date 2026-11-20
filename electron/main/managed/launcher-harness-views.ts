@@ -7,6 +7,7 @@ import type {
 } from '../../../src/shared/contracts'
 import { assertDirectDirectory, assertDirectRegularFile, runText } from './process-utils'
 import { launcherGitArguments } from './launcher-harness-commands'
+import { readCachedLauncherBranchTips } from './launcher-version-remote'
 import { ManagedPluginSources } from './managed-plugin-sources'
 import {
   gitUrlOf,
@@ -148,7 +149,7 @@ export async function tryReadLauncherCheckoutMetadata(
         gitExecutable,
         launcherGitArguments(['-C', harnessDirectory, 'remote', 'get-url', 'origin'])
       ).then((value) => value.trim()),
-      readLauncherBranches(gitExecutable, harnessDirectory),
+      readCachedLauncherBranchTips(gitExecutable, harnessDirectory),
       runText(
         gitExecutable,
         launcherGitArguments(['-C', harnessDirectory, 'rev-parse', 'HEAD'])
@@ -156,7 +157,7 @@ export async function tryReadLauncherCheckoutMetadata(
       readLauncherCommits(gitExecutable, harnessDirectory, 'origin/master'),
       readLauncherStableVersions(gitExecutable, harnessDirectory)
     ])
-    return { remoteUrl, branches, revision, commits, stableVersions }
+    return { remoteUrl, branches: Array.from(branches.keys()), revision, commits, stableVersions }
   } catch {
     return { branches: [], revision: undefined, commits: [], stableVersions: [] }
   }
@@ -235,28 +236,6 @@ export async function readLauncherStableVersions(
       return { ...commit, tag }
     })
   )
-}
-
-export async function readLauncherBranches(
-  gitExecutable: string,
-  harnessDirectory: string
-): Promise<readonly string[]> {
-  const output = await runText(
-    gitExecutable,
-    launcherGitArguments([
-      '-C',
-      harnessDirectory,
-      'for-each-ref',
-      '--format=%(refname:short)',
-      'refs/remotes/origin'
-    ])
-  )
-  return output
-    .trim()
-    .split('\n')
-    .filter((reference) => reference.startsWith('origin/') && reference !== 'origin/HEAD')
-    .map((reference) => reference.slice('origin/'.length))
-    .sort((left, right) => left.localeCompare(right))
 }
 
 /**

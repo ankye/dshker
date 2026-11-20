@@ -55,13 +55,24 @@ The launcher SHALL resolve every requested branch, tag, or commit from its manag
 
 ### Requirement: Version management separates remote refresh from activation
 
-The Core version view SHALL show the HTTPS origin, selected branch or detached HEAD, current complete commit SHA, stable release tags, and development commits from origin/master. Its Refresh action SHALL fetch and prune origin branch refs and fetch tags without checking out, installing, building, or restarting DSH. Its update, branch-switch, and row-switch actions SHALL require explicit user activation and SHALL refuse while the Launcher-started DSH Web process is running or starting. Update SHALL fetch master and tags. Branch and row selection SHALL use local fetched refs.
+The Core version view SHALL show the HTTPS origin, selected branch or detached HEAD, current complete commit SHA, stable release tags, and development commits from origin/master. Before the first successful refresh in an app session, the branch picker SHALL show locally cached origin branches. Refresh branches SHALL read advertised branch tips without downloading Git objects, checking out, installing, building, or restarting DSH. Its update, branch-switch, and row-switch actions SHALL require explicit user activation and SHALL refuse while the Launcher-started DSH Web process is running or starting. Update SHALL fetch only master and allow Git to auto-follow eligible tags. Branch selection SHALL fetch only the selected branch when its observed tip is missing locally. Row selection SHALL use local commits.
 
-#### Scenario: User refreshes the version list
+#### Scenario: User refreshes available branches
 
-- **WHEN** the user invokes Refresh list
-- **THEN** the Launcher fetches origin branches and tags over the configured HTTPS remote
+- **WHEN** the user invokes Refresh branches
+- **THEN** the Launcher lists available origin branches over the configured HTTPS remote without receiving a Git pack
 - **AND** the current checkout, native `.dsh`, and running DSH Web process remain unchanged
+
+#### Scenario: User chooses an advertised branch that is absent locally
+
+- **WHEN** the user selects an advertised branch whose listed commit has not been fetched
+- **THEN** the Launcher fetches that branch alone and verifies the result matches the listed commit
+- **AND** it refuses activation and asks the user to refresh if the branch tip has moved
+
+#### Scenario: User chooses a locally cached branch or commit
+
+- **WHEN** the user selects a listed commit or a branch whose listed tip matches the cached origin ref
+- **THEN** the Launcher prepares that commit without a Git network request
 
 #### Scenario: User activates a listed version
 

@@ -17,11 +17,11 @@ DSHKer Launcher does not take ownership of `$DSH_HOME` or `~/.dsh`. Do not move 
 ## Change or update the core
 
 1. Open **Version management → Core**.
-2. Choose **Refresh list** to fetch branches and tags from the configured HTTPS origin and update the displayed version choices.
-3. Stop DSH Web before selecting **Update**, a branch, or a commit row.
+2. Choose **Refresh branches** to see the branches available from origin.
+3. Stop DSH Web before selecting **Update**, a branch, or a commit row. **Update** fetches and selects the latest master commit.
 4. Wait for dependency installation and the DSH build to finish. Launch becomes available once the selected version is ready. If preparation fails, select the version again to retry.
 
-Launcher checks out the exact commit of the fetched branch, release, or version row in the existing directory. Fresh installations use `~/.dshlauncher/harness`. Upgraded installations keep the directory that was active before the switch. The switch reuses local dependencies and may download packages missing from the selected lockfile. Commit or move tracked changes and any local files that conflict with the selected commit before switching.
+Launcher fetches the selected branch if its listed commit is missing locally. Selecting a locally available commit uses the existing Git data. Fresh installations use `~/.dshlauncher/harness`. Upgraded installations keep the directory that was active before the switch. The switch reuses local dependencies and may download packages missing from the selected lockfile. Commit or move tracked changes and any local files that conflict with the selected commit before switching.
 
 ## Manage extensions
 

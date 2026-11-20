@@ -30,10 +30,15 @@ import {
 import {
   readHarnessReadiness,
   assertLauncherGitRepository,
-  readLauncherBranches,
   readProfilePluginViews,
   tryReadLauncherCheckoutMetadata
 } from './launcher-harness-views'
+import {
+  fetchLauncherBranch,
+  isLauncherOriginBranch,
+  readAdvertisedLauncherBranches,
+  readCachedLauncherBranchTips
+} from './launcher-version-remote'
 import { LauncherOperationReporter } from './launcher-operation-reporter'
 import {
   launcherVersionDirectory,
@@ -52,8 +57,6 @@ import { assertProfileCompatibility } from './profile-compatibility'
 /** A plugin command may resolve locally, but must never leave the UI busy indefinitely. */
 const PLUGIN_COMMAND_TIMEOUT_MILLISECONDS = 120_000
 const ORIGIN_MASTER = 'refs/remotes/origin/master'
-const ALL_ORIGIN_BRANCHES = '+refs/heads/*:refs/remotes/origin/*'
-const ORIGIN_MASTER_REFSPEC = `+refs/heads/master:${ORIGIN_MASTER}`
 
 interface ActiveLauncherVersion {
   readonly pointer: LauncherVersionPointer
@@ -168,6 +171,7 @@ export class LauncherHarnessService {
   #port: LauncherHarnessPortSetting = { mode: 'auto' }
   #portLoaded = false
   #bootstrap: 'preparing' | { readonly kind: 'failed'; readonly message: string } | undefined
+  #advertisedBranches: ReadonlyMap<string, string> | undefined
 
   constructor(options: LauncherHarnessServiceOptions) {
     this.#options = options
@@ -284,7 +288,7 @@ export class LauncherHarnessService {
       harnessDirectory: active.directory,
       remoteUrl: metadata.remoteUrl ?? '',
       currentBranch: active.pointer.status === 'legacy' ? null : active.pointer.branch,
-      branches: metadata.branches,
+      branches: this.#branchNames(metadata.branches),
       revision: active.pointer.commit,
       launch: this.#launch,
       port: this.#port,
@@ -306,7 +310,7 @@ export class LauncherHarnessService {
       launch: this.#launch,
       port: this.#port,
       remoteUrl: metadata.remoteUrl,
-      branches: metadata.branches,
+      branches: this.#branchNames(metadata.branches),
       revision: metadata.revision,
       commits: metadata.commits,
       stableVersions: metadata.stableVersions,
@@ -354,11 +358,15 @@ export class LauncherHarnessService {
     await copyFile(view.path, destination)
     return view
   }
-  /** Fetches only remote refs before rebuilding the visible version candidates. */
+  /** Refreshes advertised branch tips without downloading Git objects. */
   async refreshVersions(): Promise<LauncherHarnessState> {
     return this.#operations.reportOperation('Refreshing the DSH version list', async () => {
       await this.#assertSwitchableRepository()
-      await this.#fetchOrigin(ALL_ORIGIN_BRANCHES)
+      const { gitExecutable, harnessDirectory } = this.#options
+      this.#advertisedBranches = await this.#operations.loggedStep(
+        'Reading available DSH branches from origin',
+        () => readAdvertisedLauncherBranches(gitExecutable, harnessDirectory)
+      )
       return this.getState()
     })
   }
@@ -368,12 +376,11 @@ export class LauncherHarnessService {
       'Updating DSH to the newest origin/master commit',
       async () => {
         await this.#assertSwitchableRepository()
-        await this.#fetchOrigin(ORIGIN_MASTER_REFSPEC)
-        await this.#materializeVersion(
-          await this.#resolveRevision(ORIGIN_MASTER),
-          'master',
-          ORIGIN_MASTER
-        )
+        const commit = await this.#fetchBranch('master')
+        if (this.#advertisedBranches !== undefined) {
+          this.#advertisedBranches = new Map(this.#advertisedBranches).set('master', commit)
+        }
+        await this.#materializeVersion(commit, 'master', ORIGIN_MASTER)
         return this.getState()
       }
     )
@@ -630,28 +637,21 @@ export class LauncherHarnessService {
       )
     ).trim()
   }
-  /** Fetches origin refs while streaming git's own progress into the console. */
-  async #fetchOrigin(refspec: string): Promise<void> {
-    await this.#operations.loggedStep(
-      'Fetching DSH updates from origin (git fetch --prune --tags origin)',
-      () =>
-        runText(
-          this.#options.gitExecutable,
-          // --progress forces git's "Receiving objects: X%" onto piped stderr;
-          // without it a slow fetch looks identical to a hung one.
-          launcherGitArguments([
-            '-C',
-            this.#options.harnessDirectory,
-            'fetch',
-            '--progress',
-            '--prune',
-            '--tags',
-            'origin',
-            refspec
-          ]),
-          { onOutput: (stream, text) => this.#appendProcessOutput(stream, text) }
-        )
+  #branchNames(cached: readonly string[]): readonly string[] {
+    if (this.#advertisedBranches === undefined) return cached
+    return Array.from(this.#advertisedBranches.keys()).sort((left, right) =>
+      left.localeCompare(right)
     )
+  }
+  /** Fetches one origin branch and streams its Git progress into the console. */
+  async #fetchBranch(branch: string): Promise<string> {
+    const { gitExecutable, harnessDirectory } = this.#options
+    return this.#operations.loggedStep(`Fetching DSH branch ${branch} from origin`, async () => {
+      await fetchLauncherBranch(gitExecutable, harnessDirectory, branch, (stream, text) =>
+        this.#appendProcessOutput(stream, text)
+      )
+      return this.#resolveRevision(`refs/remotes/origin/${branch}`)
+    })
   }
   /** Runs one pnpm command inside one version directory (the active one by default). */
   async #runPnpm(
@@ -677,28 +677,33 @@ export class LauncherHarnessService {
       ...childExecution
     })
   }
-  /** Resolves and switches to one branch from the fetched origin branch list. */
+  /** Switches to the exact listed tip, fetching only that branch when needed. */
   async switchBranch(branch: string): Promise<LauncherHarnessState> {
     return this.#operations.reportOperation(`Switching DSH to branch ${branch}`, async () => {
-      if (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/u.test(branch)) {
+      if (!isLauncherOriginBranch(branch)) {
         throw new ManagedHarnessRuntimeError(
           'runtime.input_invalid',
           'A valid DSH branch is required.'
         )
       }
       await this.#assertSwitchableRepository()
-      const branches = await readLauncherBranches(
-        this.#options.gitExecutable,
-        this.#options.harnessDirectory
-      )
-      if (!branches.includes(branch)) {
+      const { gitExecutable, harnessDirectory } = this.#options
+      const cached = await readCachedLauncherBranchTips(gitExecutable, harnessDirectory)
+      const selected = (this.#advertisedBranches ?? cached).get(branch)
+      if (selected === undefined) {
         throw new ManagedHarnessRuntimeError(
           'runtime.input_invalid',
           'The selected DSH branch is unavailable.'
         )
       }
+      if (cached.get(branch) !== selected && (await this.#fetchBranch(branch)) !== selected) {
+        throw new ManagedHarnessRuntimeError(
+          'runtime.input_invalid',
+          'The selected DSH branch changed. Refresh the version list before switching.'
+        )
+      }
       const reference = `refs/remotes/origin/${branch}`
-      await this.#materializeVersion(await this.#resolveRevision(reference), branch, reference)
+      await this.#materializeVersion(selected, branch, reference)
       return this.getState()
     })
   }

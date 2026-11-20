@@ -33,6 +33,7 @@ const pluginCatalog = usePluginCatalog()
         class="version-action-button version-action-button--primary"
         type="button"
         :disabled="!harness.canChangeVersion.value"
+        :title="t('versions.core.updateDescription')"
         @click="harness.update"
       >
         {{ t('versions.core.update') }}

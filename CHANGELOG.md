@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### 简体中文 (zh-CN)
+
+- **刷新内核分支时只查询远端分支。** 一键更新只同步 master，选择其他分支时按需下载该分支。已有提交可直接切换。
+
+### English (en-US)
+
+- **Refresh available core branches without downloading Git history.** Update fetches master, and other branches download on selection when needed. Locally available commits can be selected directly.
+
 ## 0.1.104 — 2026-12-01
 
 ### 简体中文 (zh-CN)
@@ -19,7 +29,6 @@
 ### English (en-US)
 
 - **A remote workbench no longer shows connected with an empty page.** After opening a remote computer's DSH page, a browser reload or a cancelled asset request made the peer's gateway treat that one cancellation as the whole session ending; every later request then queued unserved and the tab stayed blank while both sides still reported connected. The core now separates "one request was cancelled" from "the session ended": a cancelled request frees its queue slot immediately and the receiving side keeps serving the same session. Reconnecting once recovers an already stuck page; the outage stops recurring once both computers run the update.
-
 ## 0.1.102 — 2026-11-20
 
 ### 简体中文

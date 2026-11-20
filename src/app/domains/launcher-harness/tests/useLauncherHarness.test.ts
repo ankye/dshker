@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest'
-import type { LauncherHarnessConsoleEntry } from '@/shared/contracts'
-import { computeOperationStepProgress, mergeConsoleEntries } from '../useLauncherHarness'
+import { flushPromises, mount } from '@vue/test-utils'
+import { describe, expect, it, vi } from 'vitest'
+import { apiFail, type LauncherHarnessConsoleEntry } from '@/shared/contracts'
+import {
+  computeOperationStepProgress,
+  harnessConsole,
+  mergeConsoleEntries,
+  useLauncherHarness
+} from '../useLauncherHarness'
 
 /**
  * The live console feed is fed by two asynchronous sources: push append events
@@ -64,10 +70,8 @@ describe('computeOperationStepProgress', () => {
   it('allocates a fetch step to updates before the first event, with six steps for a selection', () => {
     const updateEntries = [
       launcherEntry('Updating DSH to the newest origin/master commit…'),
-      launcherEntry('Fetching DSH updates from origin (git fetch --prune --tags origin)…'),
-      launcherEntry(
-        'Fetching DSH updates from origin (git fetch --prune --tags origin) finished in 4s.'
-      ),
+      launcherEntry('Fetching DSH branch master from origin…'),
+      launcherEntry('Fetching DSH branch master from origin finished in 4s.'),
       launcherEntry('Checking the current DSH checkout…')
     ]
     const switchEntries = [launcherEntry('Checking the current DSH checkout…')]
@@ -84,27 +88,36 @@ describe('computeOperationStepProgress', () => {
     expect(commitSwitch).toEqual({ stepPosition: 1, totalSteps: 6, elapsedSeconds: 42 })
   })
 
+  it('adds one step when a branch switch has to fetch the selected tip', () => {
+    const fetching = launcherEntry('Fetching DSH branch feature/test from origin…')
+    const fetched = launcherEntry('Fetching DSH branch feature/test from origin finished in 4s.')
+
+    expect(computeOperationStepProgress('switch', [fetching], 0, 1_000)).toEqual({
+      stepPosition: 1,
+      totalSteps: 7,
+      elapsedSeconds: 1
+    })
+    expect(computeOperationStepProgress('switch', [fetching, fetched], 0, 4_000)).toEqual({
+      stepPosition: 2,
+      totalSteps: 7,
+      elapsedSeconds: 4
+    })
+  })
+
   it('caps the position at the total when every step has finished', () => {
-    const finished = [
-      // Seven completions imply the update ran its fetch step.
-      launcherEntry('Fetching DSH updates from origin (git fetch --prune --tags origin)…'),
-      ...Array.from({ length: 7 }, (_unused, index) =>
-        launcherEntry(`Step ${String(index)} finished in 1s.`)
-      )
-    ]
+    const finished = Array.from({ length: 7 }, (_unused, index) =>
+      launcherEntry(`Step ${String(index)} finished in 1s.`)
+    )
 
     const progress = computeOperationStepProgress('update', finished, 0, 10_000)
 
     expect(progress?.stepPosition).toBe(7)
   })
 
-  it('treats a version-list refresh as one step', () => {
-    const progress = computeOperationStepProgress(
-      'refresh',
-      [launcherEntry('Fetching DSH updates from origin (git fetch --prune --tags origin)…')],
-      1_000,
-      5_000
-    )
+  it('counts branch discovery as the single refresh step', () => {
+    const listing = launcherEntry('Reading available DSH branches from origin…')
+    const listed = launcherEntry('Reading available DSH branches from origin finished in 1s.')
+    const progress = computeOperationStepProgress('refresh', [listing, listed], 1_000, 5_000)
 
     expect(progress).toEqual({ stepPosition: 1, totalSteps: 1, elapsedSeconds: 4 })
   })
@@ -117,12 +130,57 @@ describe('computeOperationStepProgress', () => {
   it('ignores child output and heartbeats; only completions advance the count', () => {
     const entries = [
       { stream: 'stdout' as const, occurredAt: 0, text: 'Receiving objects: 45%\n', seq: 0 },
+      { ...launcherEntry('Fetching DSH branch other from origin…'), stream: 'stderr' as const },
       launcherEntry('Removing untracked build residue still running (300s elapsed)…')
     ]
 
     const progress = computeOperationStepProgress('switch', entries, 0, 300_000)
 
     expect(progress?.stepPosition).toBe(1)
+    expect(progress?.totalSteps).toBe(6)
     expect(progress?.elapsedSeconds).toBe(300)
   })
+})
+
+it('advances update progress when the console feed starts at its retention limit', async () => {
+  const refused = apiFail('managed.harness_worktree_invalid', 'Checkout unavailable.')
+  vi.stubGlobal('dshLauncher', {
+    launcherHarness: {
+      getState: async () => refused,
+      update: async () => refused
+    }
+  })
+  let harness!: ReturnType<typeof useLauncherHarness>
+  const wrapper = mount({
+    setup() {
+      harness = useLauncherHarness()
+      return () => null
+    }
+  })
+  try {
+    await flushPromises()
+    harnessConsole.value = Array.from({ length: 1_000 }, (_, index) => ({
+      seq: index + 1,
+      text: 'Earlier operation finished in 1s.',
+      occurredAt: 0,
+      stream: 'launcher'
+    }))
+    const update = harness.update()
+    expect(harness.operationProgress.value?.stepPosition).toBe(1)
+
+    harnessConsole.value = mergeConsoleEntries(harnessConsole.value, [
+      {
+        seq: 1_001,
+        text: 'Fetching DSH branch master from origin finished in 1s.',
+        occurredAt: 0,
+        stream: 'launcher'
+      }
+    ])
+    expect(harness.operationProgress.value?.stepPosition).toBe(2)
+    await update
+  } finally {
+    harnessConsole.value = []
+    wrapper.unmount()
+    vi.unstubAllGlobals()
+  }
 })

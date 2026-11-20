@@ -105,3 +105,8 @@ repositories.
 - [x] 13.1 [Owner: Launcher] Switch a fetched branch, tag, or commit in one checkout and preserve existing linked checkout paths on upgrade. Verify local changes, existing dependencies, branch selection, exact HEAD, and interrupted-build retry in real Git fixtures.
 - [x] 13.2 [Owner: Launcher] Gate launch and plugin operations on the ready version record, expose same-version retry, and document switching in both languages. Verify launch refusal and recovery UI.
 - [ ] 13.3 [Owner: QA] Verify native macOS and Windows switching against real Harness builds and runtime startup, including an upgrade from a prior Windows installation with workspace junctions.
+
+## 14. Lightweight branch refresh
+
+- [x] 14.1 [Owner: Launcher] Separate remote branch observation from Git object transfer. Read advertised tips on Refresh branches, fetch only master on Update, and fetch a selected branch only when its observed tip is absent locally.
+- [x] 14.2 [Owner: QA] Use local Git fixtures to verify zero transfer on refresh, reachable tag handling, on-demand branch fetch, offline cached selection, and refusal when a branch moves before download. Document the two controls and the macOS observation.
