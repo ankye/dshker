@@ -189,6 +189,14 @@ func (listener *Listener) Accept() (net.Conn, error) {
 			if listener.ctx.Err() != nil {
 				return nil, net.ErrClosed
 			}
+			if mux.Err() == nil {
+				// The session is healthy, so this error did not come from the mux
+				// ending. Detaching here is what turned a single abandoned stream
+				// into a listener that silently stopped accepting for the rest of
+				// the session — the peer kept reporting connected while every
+				// request went unanswered. Keep serving the same mux instead.
+				continue
+			}
 			// This mux ended (its transport dropped); wait for the next one
 			// instead of surfacing the error to Serve. A caller that intends to
 			// keep serving detaches or replaces before or as this happens; if

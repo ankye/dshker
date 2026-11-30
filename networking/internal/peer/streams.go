@@ -33,10 +33,17 @@ type Mux struct {
 	streams    map[uint32]*Stream
 	lastLocal  uint32
 	lastRemote uint32
-	accepted   chan *Stream
-	changed    chan struct{}
-	done       chan struct{}
-	err        error
+	// pending holds the admitted streams the local owner has not accepted yet.
+	// It is a slice rather than a channel so a stream that is reset before it is
+	// accepted can be removed from the queue. A channel entry could not be
+	// withdrawn, and a queued stream whose read side was reset then surfaced from
+	// Accept as a session-level error: one cancelled request detached the
+	// listening side for good and every later request went unanswered while both
+	// peers still reported a healthy connection.
+	pending []*Stream
+	changed chan struct{}
+	done    chan struct{}
+	err     error
 }
 
 // NewMux opens the stream layer for one attempt.
@@ -50,7 +57,7 @@ func NewMux(link StreamLink, scope StreamScope) (*Mux, error) {
 	if link == nil || !protocol.ValidAttemptID(scope.AttemptID) || scope.Generation == 0 {
 		return nil, errors.New("p2p.frame_scope_mismatch")
 	}
-	mux := &Mux{link: link, scope: scope, streams: make(map[uint32]*Stream), accepted: make(chan *Stream, protocol.MaxStreams), changed: make(chan struct{}), done: make(chan struct{})}
+	mux := &Mux{link: link, scope: scope, streams: make(map[uint32]*Stream), changed: make(chan struct{}), done: make(chan struct{})}
 	go mux.receive()
 	return mux, nil
 }
@@ -79,22 +86,65 @@ func (mux *Mux) Open() (*Stream, error) {
 	return stream, nil
 }
 
+// Accept waits for the next stream the peer opened.
+//
+// A stream that ends (RESET, or a closed session) before it is accepted is not
+// an accept failure: the peer abandoned that one request while the session
+// stayed healthy. Such a stream is skipped and the wait continues, so a caller
+// that keeps accepting — an HTTP server serving a workbench — never mistakes
+// one cancelled request for a dead connection.
 func (mux *Mux) Accept(ctx context.Context) (*Stream, error) {
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-mux.done:
-		return nil, mux.failure()
-	case stream := <-mux.accepted:
+	for {
 		mux.mu.Lock()
-		defer mux.mu.Unlock()
 		if mux.err != nil {
-			return nil, mux.err
+			err := mux.err
+			mux.mu.Unlock()
+			return nil, err
 		}
-		if stream.err != nil {
-			return nil, stream.err
+		for len(mux.pending) > 0 {
+			stream := mux.takePendingLocked()
+			if stream.err != nil {
+				continue
+			}
+			mux.mu.Unlock()
+			return stream, nil
 		}
-		return stream, nil
+		changed := mux.changed
+		mux.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-mux.done:
+			return nil, mux.failure()
+		case <-changed:
+		}
+	}
+}
+
+// takePendingLocked removes the oldest queued stream. Caller holds mu.
+func (mux *Mux) takePendingLocked() *Stream {
+	stream := mux.pending[0]
+	mux.pending[0] = nil
+	mux.pending = mux.pending[1:]
+	if len(mux.pending) == 0 {
+		mux.pending = nil
+	}
+	return stream
+}
+
+// discardPendingLocked drops a stream that ended before it was accepted, so a
+// cancelled request neither waits for an accept nor holds a queue slot. Caller
+// holds mu.
+func (mux *Mux) discardPendingLocked(stream *Stream) {
+	for index, queued := range mux.pending {
+		if queued != stream {
+			continue
+		}
+		mux.pending = append(mux.pending[:index], mux.pending[index+1:]...)
+		if len(mux.pending) == 0 {
+			mux.pending = nil
+		}
+		return
 	}
 }
 
@@ -155,6 +205,7 @@ func (mux *Mux) fail(err error) {
 		stream.queue = nil
 	}
 	clear(mux.streams)
+	mux.pending = nil
 	close(mux.done)
 	mux.notify()
 }
@@ -223,6 +274,7 @@ func (mux *Mux) admit(frame protocol.Frame) error {
 		stream.err = errors.New("p2p.stream_reset")
 		stream.queue = nil
 		delete(mux.streams, stream.id)
+		mux.discardPendingLocked(stream)
 	}
 	stream.retire()
 	mux.notify()
@@ -242,7 +294,7 @@ func (mux *Mux) admitOpen(frame protocol.Frame) error {
 		return err
 	}
 	mux.lastRemote = frame.StreamID
-	if len(mux.streams) == protocol.MaxStreams || len(mux.accepted) == cap(mux.accepted) {
+	if len(mux.streams) == protocol.MaxStreams || len(mux.pending) == protocol.MaxStreams {
 		return mux.send(frame.StreamID, "RESET", 0, nil)
 	}
 	stream := mux.create(frame.StreamID)
@@ -250,6 +302,7 @@ func (mux *Mux) admitOpen(frame protocol.Frame) error {
 	if err := mux.send(stream.id, "WINDOW_UPDATE", protocol.StreamWindowBytes, nil); err != nil {
 		return err
 	}
-	mux.accepted <- stream
+	mux.pending = append(mux.pending, stream)
+	mux.notify()
 	return nil
 }
