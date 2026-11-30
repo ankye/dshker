@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.103 — 2026-12-01
+
+### 简体中文 (zh-CN)
+
+- **远程工作台不会再“看着连上却没有内容”。** 打开远程电脑的 DSH 页面后，浏览器刷新或取消某个资源请求，会让对方的网关把这一次取消误判成整条连接结束，之后所有请求都排队得不到处理，标签页从此空白，而两边仍显示已连接。内核现在把“某一个请求被取消”和“会话结束”分开处理：取消的请求立即让出队列位置，接收端继续在当前会话上工作。重新连接一次即可恢复已经卡住的页面；两台电脑都升级后不再复发。
+
+### English (en-US)
+
+- **A remote workbench no longer shows connected with an empty page.** After opening a remote computer's DSH page, a browser reload or a cancelled asset request made the peer's gateway treat that one cancellation as the whole session ending; every later request then queued unserved and the tab stayed blank while both sides still reported connected. The core now separates "one request was cancelled" from "the session ended": a cancelled request frees its queue slot immediately and the receiving side keeps serving the same session. Reconnecting once recovers an already stuck page; the outage stops recurring once both computers run the update.
+
 ## 0.1.102 — 2026-11-20
 
 ### 简体中文
