@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.104 — 2026-12-01
+
+### 简体中文 (zh-CN)
+
+- **目录选择器不再列出进不去的盘符。** 页面内目录选择器在列表顶部补的磁盘、挂载卷行，现在只在当前列表自身的路径写法内出现：Windows 盘符不会出现在 POSIX 写法的列表里，POSIX 根也不会出现在 Windows 写法的列表里。此前在 Windows 上会出现与当前列表写法不一致的 `C:\`、`D:\` 行，选择后列不出内容。跨盘切换本身不变（Windows 上 `C:` 切到 `D:`、macOS 上切到 `/Volumes/...`）。
+
+### English (en-US)
+
+- **The directory picker no longer offers drives its level cannot enter.** The disk and volume rows the in-page picker adds now appear only in the path spelling of the listing they decorate: a Windows drive is never offered in a POSIX listing, and a POSIX root never in a Windows one. On Windows hosts, rows such as `C:\` or `D:\` could previously appear beside a listing written in another spelling, and choosing one listed nothing. Switching between disks (`C:` to `D:` on Windows, `/Volumes/...` on macOS) is unchanged.
+
 ## 0.1.103 — 2026-12-01
 
 ### 简体中文 (zh-CN)
