@@ -12,7 +12,9 @@
  * This plugin decorates that mounted browse capability instead of replacing it:
  * every listing gains the roots the current level cannot reach by walking
  * (another drive beside a drive-qualified home, a mounted volume beside a POSIX home), each row a
- * real absolute path the browse backend already lists. Listing, creation, error
+ * real absolute path the browse backend already lists. A row only appears in the
+ * path spelling the backend listed with, so a Windows drive is never offered in
+ * a POSIX level and a POSIX root never in a Windows one. Listing, creation, error
  * codes and the result bound stay the Harness backend's, so a Harness version
  * change cannot desynchronize a forked copy of that logic.
  *
@@ -53,6 +55,26 @@ const VOLUME_PARENTS = new Map([
   ['darwin', ['/Volumes']],
   ['linux', ['/media', '/mnt', '/run/media']]
 ])
+/** Windows absolute spelling: drive-qualified, UNC, or a root-relative backslash path. */
+const WINDOWS_ABSOLUTE = /^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/]+[\\/]+[^\\/]+|\\)/u
+
+/**
+ * Which absolute-path spelling a value uses.
+ *
+ * Shortcut rows are only offered inside the spelling the backend listed with:
+ * the host platform decides which roots exist, but a row written in the other
+ * spelling is not a path that listing can enter. Mixing them showed `C:\` rows
+ * in a POSIX level and POSIX rows in a Windows level whenever the two answers
+ * came from different path spaces.
+ * @param {unknown} value - absolute path, or anything else.
+ * @returns {'windows' | 'posix' | undefined} the spelling, or undefined when the
+ * value is not an absolute path.
+ */
+export function pathSpace(value) {
+  if (typeof value !== 'string' || value === '') return undefined
+  if (WINDOWS_ABSOLUTE.test(value)) return 'windows'
+  return value.startsWith('/') ? 'posix' : undefined
+}
 
 /** Cached enumeration, keyed by the platform and filesystem seam that produced it. */
 let cache
@@ -104,10 +126,12 @@ export function shortcutRows(listing, roots, platform = process.platform) {
   if (listing.path === '') return []
   const entries = Array.isArray(listing.entries) ? listing.entries : []
   const present = new Set(entries.map((entry) => comparablePath(entry.path, platform)))
+  const listedSpace = pathSpace(listing.path)
   const rows = []
   for (const root of roots) {
     if (root === null || typeof root !== 'object') continue
     if (typeof root.path !== 'string' || root.path === '') continue
+    if (listedSpace !== undefined && pathSpace(root.path) !== listedSpace) continue
     if (present.has(comparablePath(root.path, platform))) continue
     if (isWithinPath(listing.path, root.path, platform)) continue
     if (isWithinPath(root.path, listing.path, platform)) continue

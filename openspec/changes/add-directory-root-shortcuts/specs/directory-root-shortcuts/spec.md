@@ -28,6 +28,20 @@
 - **WHEN** 当前层是 `/Volumes`
 - **THEN** 不追加任何卷捷径行，因为当前层已经把卷列成子项
 
+### Requirement: Root shortcuts stay in the listing's path spelling
+
+根捷径 SHALL 只使用当前列表自身的路径写法：Windows 形式（盘符、UNC、根相对反斜杠）的列表中 SHALL NOT 出现 POSIX 根行，POSIX 形式的列表中 SHALL NOT 出现 Windows 盘符行。宿主平台只决定枚举哪些根，SHALL NOT 决定某个根能否出现在某一层。
+
+#### Scenario: POSIX level on a Windows host
+
+- **WHEN** browse 后端返回的 `path` 为 `/`（POSIX 写法），而宿主为 Windows 且能枚举盘符
+- **THEN** 该列表不追加任何盘符行，返回后端自己的列表对象
+
+#### Scenario: Windows level while POSIX roots were enumerated
+
+- **WHEN** 根集合中包含 `/` 或 `/Volumes/...`，而当前列表 `path` 为 `C:\Users\me`
+- **THEN** 这些 POSIX 根不作为捷径行出现，只有同写法的盘符才可以出现
+
 ### Requirement: Root shortcuts resolve through the same browse backend
 
 根捷径 SHALL 是宿主上的真实绝对路径，SHALL 由同一 browse 后端列出其内容；Launcher SHALL NOT 为捷径单独实现目录读取、新建文件夹或错误码。选择捷径行后 SHALL 保持 Harness 的路径校验、隐藏条目标记、结果上限与失败业务码。

@@ -5,6 +5,7 @@ import {
   collectRoots,
   decorateCapability,
   isWithinPath,
+  pathSpace,
   resetRootCache,
   rootsFor,
   shortcutRows
@@ -90,7 +91,66 @@ describe('isWithinPath', () => {
   })
 })
 
+describe('pathSpace', () => {
+  it('separates the two absolute spellings a Host can list with', () => {
+    expect(pathSpace(win('C:', 'Users', 'me'))).toBe('windows')
+    expect(pathSpace(winRoot('C'))).toBe('windows')
+    expect(pathSpace(win('', '', 'server', 'share'))).toBe('windows')
+    expect(pathSpace('/srv/me')).toBe('posix')
+    expect(pathSpace('/')).toBe('posix')
+  })
+
+  it('reports no spelling for a value that is not an absolute path', () => {
+    expect(pathSpace('')).toBeUndefined()
+    expect(pathSpace('relative/dir')).toBeUndefined()
+    expect(pathSpace(undefined)).toBeUndefined()
+    expect(pathSpace(null)).toBeUndefined()
+  })
+})
+
 describe('shortcutRows', () => {
+  it('never offers a Windows drive inside a POSIX level', () => {
+    // The Host platform decides which roots exist; the listing decides which
+    // spelling may appear in it. A POSIX listing at the root already reaches
+    // every volume by walking, and a drive row there is not a path it can enter.
+    expect(
+      shortcutRows(
+        { path: '/', home: '/srv/me', crumbs: [], entries: [], truncated: false },
+        [
+          { name: winRoot('C'), path: winRoot('C') },
+          { name: winRoot('D'), path: winRoot('D') }
+        ],
+        'win32'
+      )
+    ).toEqual([])
+  })
+
+  it('never offers a POSIX root inside a Windows level', () => {
+    expect(
+      shortcutRows(
+        homeListing,
+        [
+          { name: '/', path: '/' },
+          { name: 'CodeS', path: '/Volumes/CodeS' }
+        ],
+        'win32'
+      )
+    ).toEqual([])
+  })
+
+  it('offers each root inside its own spelling', () => {
+    expect(
+      shortcutRows(
+        homeListing,
+        [
+          { name: '/', path: '/' },
+          { name: winRoot('D'), path: winRoot('D') }
+        ],
+        'win32'
+      ).map((row) => row.path)
+    ).toEqual([winRoot('D')])
+  })
+
   it('offers the other disks on Windows and hides the ancestor drive', () => {
     const rows = shortcutRows(
       homeListing,

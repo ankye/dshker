@@ -6,10 +6,11 @@
 - [x] 1.4 失败隔离：枚举或探测异常、调用已取消时返回原 listing；不改 `createDirectory` 与 Harness 错误码。
 - [x] 1.5 overlay 以 `./dshker-directory-roots.mjs` 相对名插入，并说明按 overlay 目录解析。
 - [x] 1.6 `build.extraResources` 将插件与 overlay 并列发布；`vitest.config.ts` 收集 `resources/**/*.test.mjs`。
+- [x] 1.7 路径写法隔离：根捷径只在当前列表自身的写法内出现（POSIX 列表不追加盘符、Windows 列表不追加 POSIX 根），`pathSpace()` 由列表与根的字符串判定，不用宿主平台判定某一层。
 
 ## 2. Tests
 
-- [x] 2.1 `resources/dshker-directory-roots.test.mjs`：28 条覆盖祖先/后代/去重、三平台枚举与 realpath 折叠、缓存、失败与取消、装饰一次性、后端错误透传、`apply` 无服务时不抛错。
+- [x] 2.1 `resources/dshker-directory-roots.test.mjs`：33 条覆盖祖先/后代/去重、三平台枚举与 realpath 折叠、缓存、失败与取消、装饰一次性、后端错误透传、`apply` 无服务时不抛错、两种路径写法互不混入（含 `pathSpace` 自身）。
 - [x] 2.2 `electron/main/managed/launcher-dsh-patch.test.ts`：overlay 行按相对名插入、插件文件与 overlay 同目录且导出 `name`/`inject`/`apply`、两者都在 extraResources。
 - [x] 2.3 隔离 `DSH_HOME` + 真实 `dsh web`（Harness 1f81c04）启动验证：插件从资源目录加载，home 列表顶部出现两个真实挂载卷，`/Volumes/Macintosh HD` 未重复。
 
