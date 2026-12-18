@@ -1,13 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.1.105 — 2026-12-18
 
 ### 简体中文 (zh-CN)
 
+- **Launcher 内 DSH 页面的外部链接可在系统浏览器打开。** 点击页面里的 HTTP(S) 外部链接不再无声无息；Launcher 仍拒绝嵌入页面自己跳转或打开窗口，只把该链接交给系统浏览器。非 HTTP(S) 协议继续拒绝。
+- **Launcher 启动的 DSH 恢复添加工作区入口。** 新版 DSH 由自适应目录选择器负责填充工作区目录入口；Launcher 不再禁用该插件，改为只通过一个不可解析的 `.invalid` 受信 authority 选择页面内目录浏览器。
 - **刷新内核分支时只查询远端分支。** 一键更新只同步 master，选择其他分支时按需下载该分支。已有提交可直接切换。
 
 ### English (en-US)
 
+- **External links in a Launcher-hosted DSH page open in the system browser.** Clicking an HTTP(S) link inside the embedded page no longer silently does nothing; the Launcher still refuses the guest's own external navigation or windows and hands the link to the system browser. Non-HTTP(S) schemes remain refused.
+- **Restore the add-workspace entry in Launcher-started DSH.** Current DSH versions fill the workspace directory-flow holes from the adaptive directory picker; the Launcher now keeps that plugin enabled and selects the in-page browser through an unresolvable `.invalid` trusted authority.
 - **Refresh available core branches without downloading Git history.** Update fetches master, and other branches download on selection when needed. Locally available commits can be selected directly.
 
 ## 0.1.104 — 2026-12-01
@@ -29,6 +33,7 @@
 ### English (en-US)
 
 - **A remote workbench no longer shows connected with an empty page.** After opening a remote computer's DSH page, a browser reload or a cancelled asset request made the peer's gateway treat that one cancellation as the whole session ending; every later request then queued unserved and the tab stayed blank while both sides still reported connected. The core now separates "one request was cancelled" from "the session ended": a cancelled request frees its queue slot immediately and the receiving side keeps serving the same session. Reconnecting once recovers an already stuck page; the outage stops recurring once both computers run the update.
+
 ## 0.1.102 — 2026-11-20
 
 ### 简体中文
