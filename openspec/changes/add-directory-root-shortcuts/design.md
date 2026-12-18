@@ -1,6 +1,6 @@
 ## Context
 
-0.1.98 把 Launcher 启动的 DSH 固定到页面内 browse 目录选择器：`-auto` 行禁用，插入 Harness 自带的 `dsh-host-directory-picker-browse` 与 `dsh-client-ui-directory-picker-browse`。这解决了远端配对电脑看不到宿主系统选择框的问题，但把“换盘”的负担留给了用户：
+0.1.98 把 Launcher 启动的 DSH 固定到页面内 browse 目录选择器：`-auto` 行禁用，插入 Harness 自带的 `dsh-host-directory-picker-browse` 与 `dsh-client-ui-directory-picker-browse`。这解决了远端配对电脑看不到宿主系统选择框的问题，但把“换盘”的负担留给了用户。DSH 0.3 起目录槽位由自适应 `directory-picker` 行的浏览器半填充；该行禁用会隐藏添加工作区入口，因此 overlay 现在保留该行，并以不可解析的 `.invalid` 受信 authority 让自适应选择器解析到 browse 后端：
 
 - browse 后端 `list(path?)` 在 `path` 缺省时列出宿主 home（`homedir()`），并且只接受完全限定路径。
 - browse 客户端从 home 起步，面包屑只在 home 子树之外显示完整祖先链；在 home 内部时面包屑只剩 “Home”，向上没有出口。

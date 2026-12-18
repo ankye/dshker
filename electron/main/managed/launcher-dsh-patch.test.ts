@@ -1,19 +1,32 @@
 import { readFile } from 'node:fs/promises'
 import nodePath from 'node:path'
-import { load } from 'js-yaml'
+import { DEFAULT_SCHEMA, Type, load } from 'js-yaml'
 import { describe, expect, it } from 'vitest'
 
 const overlayPath = nodePath.join(
   __dirname,
   '../../../resources/dsh-launcher-verbose-logging.patch.yml'
 )
+const forcedBrowseAuthority = 'directory-picker.launcher.invalid'
 const rootsPluginName = 'dshker-directory-roots'
 const rootsPluginFile = 'dshker-directory-roots.mjs'
 
+const overlaySchema = DEFAULT_SCHEMA.extend([
+  new Type('tag:yaml.org,2002:js', {
+    kind: 'scalar',
+    construct: (data: string) => data
+  })
+])
+
+/** The DSH patch loader evaluates `!!js` expressions against its Context. */
+async function overlayPatches(): Promise<Array<Record<string, unknown>>> {
+  const source = await readFile(overlayPath, 'utf8')
+  return load(source, { schema: overlaySchema }) as Array<Record<string, unknown>>
+}
+
 /** Every entry the overlay inserts, across its insert lists. */
 async function insertedEntries(): Promise<Array<{ id: string; name: string }>> {
-  const source = await readFile(overlayPath, 'utf8')
-  const patches = load(source) as Array<Record<string, unknown>>
+  const patches = await overlayPatches()
   return patches.flatMap(
     (patch) => (patch.insert as Array<{ id: string; name: string }> | undefined) ?? []
   )
@@ -25,16 +38,21 @@ async function insertedEntries(): Promise<Array<{ id: string; name: string }>> {
  * rather than as a native chooser on this computer's screen.
  */
 describe('Launcher DSH Web overlay', () => {
-  it('pins the in-page browse directory picker instead of the native chooser', async () => {
-    const source = await readFile(overlayPath, 'utf8')
-    const patches = load(source) as Array<Record<string, unknown>>
-    expect(patches).toContainEqual({ id: 'directory-picker', disabled: true })
+  it('keeps the adaptive directory picker active and selects its browse backend', async () => {
+    const patches = await overlayPatches()
+    expect(patches.some((patch) => patch.id === 'directory-picker')).toBe(false)
+    expect(patches).toContainEqual({
+      id: 'connection',
+      config: {
+        trustedHosts: `ctx.webStartup.trustedHosts.concat(['${forcedBrowseAuthority}'])`
+      }
+    })
     const inserted = await insertedEntries()
-    expect(inserted.map((entry) => entry.name)).toEqual(
-      expect.arrayContaining([
-        '@deepseek-ai/dsh-host-directory-picker-browse',
-        '@deepseek-ai/dsh-client-ui-directory-picker-browse'
-      ])
+    expect(inserted.map((entry) => entry.name)).not.toContain(
+      '@deepseek-ai/dsh-host-directory-picker-browse'
+    )
+    expect(inserted.map((entry) => entry.name)).not.toContain(
+      '@deepseek-ai/dsh-client-ui-directory-picker-browse'
     )
     expect(inserted.map((entry) => entry.name)).not.toContain(
       '@deepseek-ai/dsh-host-directory-picker-native'

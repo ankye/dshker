@@ -1,6 +1,6 @@
 ## Why
 
-0.1.98 起 Launcher 把自己的 `--patch` overlay 里的 `directory-picker`（`-auto`）禁用，改为固定 Harness 的页面内目录浏览器，因为远端配对电脑看不到宿主机屏幕上弹出的系统选择框（会等到代理 502）。但这套页面内浏览器只从宿主 home 开始、面包屑只沿祖先链向上：Windows 上换到另一块磁盘、macOS/Linux 上打开挂载卷，都只能在路径框里手工输入。用户反馈“切换磁盘不方便，要手动输入磁盘”，而 Harness 源码不能改（版本不停切换，只跟版本走）。
+0.1.98 起 Launcher 把自己的 `--patch` overlay 里的 `directory-picker`（`-auto`）禁用，改为固定 Harness 的页面内目录浏览器，因为远端配对电脑看不到宿主机屏幕上弹出的系统选择框（会等到代理 502）。但这套页面内浏览器只从宿主 home 开始、面包屑只沿祖先链向上：Windows 上换到另一块磁盘、macOS/Linux 上打开挂载卷，都只能在路径框里手工输入。用户反馈“切换磁盘不方便，要手动输入磁盘”，而 Harness 源码不能改（版本不停切换，只跟版本走）。DSH 0.3 起工作区目录槽位由自适应 `directory-picker` 的浏览器半填充；overlay 因此保留该行，并以不可解析的 `.invalid` 受信 authority 强制解析到同一页面内 browse 后端，避免隐藏“添加工作区”入口。
 
 ## What Changes
 
