@@ -1,4 +1,11 @@
-import { app, BrowserWindow, Menu, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  Menu,
+  shell,
+  type IpcMainInvokeEvent,
+  type WebContents
+} from 'electron'
 import { LOCAL_PARTITION, isPeerPartition } from './p2p/partitions'
 import { runtimeContextMenuTemplate, type RuntimeContextMenuLocale } from './runtime-context-menu'
 import { type RuntimeBrowserController } from './runtime-browser-controller'
@@ -37,6 +44,36 @@ function isLoopbackRuntimeUrl(rawUrl: string): boolean {
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return false
   return url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '[::1]'
+}
+
+/**
+ * A guest's user-clicked HTTP(S) link stays outside the guest.
+ *
+ * The embedded DSH Web profile uses `window.open` for external links because
+ * its in-page Browser is desktop-only. Refusing the guest window without
+ * handing a valid HTTP(S) target to the OS browser makes the click appear
+ * dead; non-web schemes stay refused outright.
+ * @param rawUrl - guest-requested window or navigation target.
+ * @returns the normalized URL to open externally, or undefined when refused.
+ */
+function externalBrowserUrl(rawUrl: string): string | undefined {
+  let url: URL
+  try {
+    url = new URL(rawUrl)
+  } catch {
+    return undefined
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined
+  return url.href
+}
+
+/** Opens a user-clicked external target in the OS browser while the guest stays on loopback. */
+function openExternalGuestUrl(rawUrl: string): void {
+  const target = externalBrowserUrl(rawUrl)
+  if (target === undefined) return
+  void shell.openExternal(target).catch(() => {
+    // The navigation is already refused; the guest has no surface for an OS launch failure.
+  })
 }
 
 /** Matches the native menu language to the operating-system locale when available. */
@@ -87,9 +124,14 @@ export function installWebviewPolicy(
   })
   contents.on('did-attach-webview', (_event, guest) => {
     runtimeBrowserController.attach(contents, guest)
-    guest.setWindowOpenHandler(() => ({ action: 'deny' }))
+    guest.setWindowOpenHandler(({ url }) => {
+      openExternalGuestUrl(url)
+      return { action: 'deny' }
+    })
     guest.on('will-navigate', (event, targetUrl) => {
-      if (!isLoopbackRuntimeUrl(targetUrl)) event.preventDefault()
+      if (isLoopbackRuntimeUrl(targetUrl)) return
+      event.preventDefault()
+      openExternalGuestUrl(targetUrl)
     })
     guest.on('context-menu', (event, params) => {
       event.preventDefault()
